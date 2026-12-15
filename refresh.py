@@ -29,6 +29,19 @@ for title,path in games.items():
          'Fish Tales':'Awaiting ft_l5 ROM and cabinet save.',
          'Halloween':'Awaiting medusa ROM and cabinet save.'}.get(title,'No verified save found.')
     folder=Path.home()/'Documents/vp/tables'
+    if title=='Genie':
+        from genie_score import high_game
+        try:
+            score=high_game((root/'genie.nv').read_bytes())
+        except FileNotFoundError:
+            msg='Waiting for the first cabinet save.'
+        except ValueError:
+            msg='Cabinet save found; score field could not be verified.'
+        else:
+            if score:
+                rows.append(f'<tr><th>High Game to Date</th><td></td><td>{score:,}</td></tr>')
+            else:
+                msg='Cabinet save connected. No nonzero High Game to Date recorded.'
     if title=='4 Aces':
         lines=(folder/'aces/user/fouraces.txt').read_text().splitlines()
         if len(lines)!=13: raise ValueError('Unexpected 4 Aces save format')
