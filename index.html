@@ -1,15 +1,39 @@
-<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>VPX scoreboards</title><style>*{box-sizing:border-box}body{background:#101722;color:#eef3f7;font:16px system-ui;margin:auto;max-width:1250px;padding:5vw}header,footer{color:#a9bac9}b{color:#64e7c3;letter-spacing:.14em}h1{font-size:clamp(2.8rem,7vw,5rem);letter-spacing:-.06em;margin:.15em 0;color:white}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:16px;margin:2rem 0}article{background:#192433;padding:22px;border-radius:12px;border-top:3px solid #437067}h2{margin:0 0 1rem}table{width:100%;border-collapse:collapse;font:14px ui-monospace,monospace}th,td{text-align:left;padding:8px 0;border-top:1px solid #354150}td:last-child{text-align:right;color:#80f5d4}p{color:#afbdca}a{color:#80f5d4}</style><header><b>VIRTUAL PINBALL / CABINET RECORDS</b><h1>High scores</h1>10 tables · 24 distinct leaderboard entries · Snapshot 2026-12-24</header><!-- completed-games -->
+<!doctype html><html lang=en>
+<head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>My scores | VPX</title>
+<!-- personal-scores-v1 -->
 <style>
-#recent{background:#192433;border-radius:14px;margin:2rem 0;padding:clamp(16px,4vw,32px);border-top:3px solid #64e7c3}
-#recent h2{font-size:1.7rem;letter-spacing:-.04em;margin:0}#recent p{margin:.6rem 0}
-#recent small{color:#afbdca}#recent td{font:15px system-ui;padding:.8rem 0}
-#recent td:last-child{font:600 1rem ui-monospace,monospace;white-space:pre-line;padding-left:10px}
-#recent button{cursor:pointer;background:transparent;border:1px solid #437067;color:#80f5d4;padding:.6rem 1rem;border-radius:6px;margin-top:1rem}
-</style>
-<section id="recent"><h2>Recent games</h2><p id="status" role="status">Checking for scores…</p>
+*{box-sizing:border-box}
+body{background:#101722;color:#eef3f7;font:16px system-ui;margin:auto;max-width:1140px;padding:clamp(18px,5vw,64px)}
+header,footer,p{color:#afbdca}
+b{color:#64e7c3;font-size:.8rem;letter-spacing:.14em}
+h1{font-size:clamp(2.8rem,7vw,5rem);letter-spacing:-.06em;margin:.15em 0;color:white}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:18px;align-items:start}
+section,#empty{background:#192433;border-radius:14px;padding:clamp(16px,3vw,28px);border-top:3px solid #64e7c3}
+#recent{border-color:#437067}
+h2{font-size:1.4rem;letter-spacing:-.035em;margin:0 0 .75rem}
+p{line-height:1.5;margin:.5rem 0 1.6rem}
+#empty p{margin:0}
+table{border-collapse:collapse;width:100%}
+th,td{font-size:.95rem;text-align:left;font-weight:400;padding:13px 0;border-top:1px solid #354150;overflow-wrap:anywhere}
+td{text-align:right;color:#80f5d4;font:600 clamp(.8rem,2vw,1rem) ui-monospace,monospace;padding-left:10px}
+small{display:block;color:#afbdca;font-size:.8rem;margin-top:3px}
+button{cursor:pointer;background:transparent;border:1px solid #437067;color:#80f5d4;padding:.6rem 1rem;border-radius:6px;margin-top:1rem}
+footer{margin-top:1.6rem;font-size:.85rem}
+</style></head>
+<body>
+<header><b>VIRTUAL PINBALL / VPX-450</b><h1>My scores</h1>
+<p id="status" role="status">Checking for scores…</p></header>
+<div id="empty" hidden><h2>No games recorded yet</h2>
+<p>Finish a game on a supported table in VPX-450 to see your score here.</p></div>
+<main>
+<section id="bests" hidden><h2>Personal bests</h2>
+<table aria-label="Best score by table"><tbody id="best"></tbody></table></section>
+<section id="recent" hidden><h2>Recent games</h2>
 <table aria-label="Completed games, newest first"><tbody id="games"></tbody></table>
 <button id="older" hidden>Show older games</button></section>
-<h2>Machine leaderboards</h2>
+</main>
+<footer>Player 1 in multiplayer games · Refreshes every 15 seconds</footer>
 <script>
 (()=>{
 const el=id=>document.getElementById(id), button=el('older'), cache=new Map();
@@ -23,25 +47,41 @@ async function render(){
  if(busy)return;busy=true;
  try{
  const feed=await get('games.json?refresh='+Math.floor(Date.now()/15000));
- const total=feed.games.length+500*feed.archives.length;
- if(total<shown)return;
- let rows=feed.games.slice().reverse();
+ const rows=feed.games.slice().reverse();
  for(const file of feed.archives.slice().reverse()){
-   if(rows.length>=count)break;
    if(!/^history-[0-9a-f]{24}\.json$/.test(file))throw Error();
    if(!cache.has(file))cache.set(file,(await get(file)).games.reverse());
-   rows=rows.concat(cache.get(file))
+   rows.push(...cache.get(file))
  }
- let body=document.createDocumentFragment();
- for(const g of rows.slice(0,count)){
-  let tr=document.createElement('tr');
-  tr.insertCell().textContent=g.table;
-  tr.insertCell().textContent=g.scores.map((s,i)=>(g.scores.length>1?'P'+(i+1)+'  ':'')+s.toLocaleString('en-GB')).join('\n');
-  body.append(tr)
+ if(rows.length<shown)throw Error();
+ const best=new Map(), recent=document.createDocumentFragment(), records=document.createDocumentFragment();
+ function add(body,title,score,n){
+   const tr=document.createElement('tr'), th=document.createElement('th');
+   th.scope='row';th.textContent=title;
+   if(n){
+     const label=document.createElement('small');
+     label.textContent=n.toLocaleString('en-GB')+(n===1?' game':' games');
+     th.append(label)
+   }
+   tr.append(th);tr.insertCell().textContent=score.toLocaleString('en-GB');
+   body.append(tr)
  }
- el('games').replaceChildren(body);shown=total;
- el('status').textContent=total?total.toLocaleString('en-GB')+' completed '+(total===1?'game':'games')+' · Newest first · Auto-refresh on':'Waiting for the first completed game from VPX-450. Scores appear here even if they miss the leaderboard.';
- button.hidden=count>=total;
+ rows.forEach(({table,scores},i)=>{
+   const score=scores[0];
+   if(!Number.isSafeInteger(score)||score<0||!table)throw Error();
+   const entry=best.get(table) || {score:0,n:0};
+   entry.score=Math.max(entry.score,score);entry.n++;best.set(table,entry);
+   if(i<count)add(recent,table,score)
+ });
+ for(const [title,{score,n}] of best)add(records,title,score,n);
+ el('best').replaceChildren(records);
+ el('games').replaceChildren(recent);shown=rows.length;
+ el('bests').hidden=el('recent').hidden=!shown;
+ el('empty').hidden=!!shown;
+ el('status').textContent=shown
+   ?shown.toLocaleString('en-GB')+(shown===1?' game':' games')+' · '+best.size+(best.size===1?' table':' tables')
+   :'';
+ button.hidden=count>=shown;
  }catch{el('status').textContent='Could not refresh scores. Retrying automatically.'}finally{busy=false}
 }
 button.onclick=()=>{count+=20;render()};render();
@@ -49,5 +89,4 @@ setInterval(()=>{if(!document.hidden)render()},15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
 })();
 </script>
-<!-- /completed-games -->
-<main><article><h2>GoldenEye</h2><table><tr><th>First</th><td>WMT</td><td>2,400,000,000</td></tr><tr><th>Second</th><td>JRP</td><td>2,100,000,000</td></tr><tr><th>Third</th><td>RFH</td><td>1,950,000,000</td></tr><tr><th>Fourth</th><td>BTB</td><td>1,800,000,000</td></tr><tr><th>Fifth</th><td>NF</td><td>1,650,000,000</td></tr><tr><th>Sixth</th><td>DAY</td><td>1,500,000,000</td></tr></table></article><article><h2>Guns N’ Roses</h2><table><tr><th>#1 Producer</th><td>MDS</td><td>2,400,000,000</td></tr><tr><th>#2 Promoter</th><td>BTA</td><td>2,100,000,000</td></tr><tr><th>#3 Security</th><td>MDT</td><td>1,950,000,000</td></tr><tr><th>#4 Roadie</th><td>MPE</td><td>1,800,000,000</td></tr><tr><th>#5 Groupie</th><td>GTC</td><td>1,650,000,000</td></tr><tr><th>#6 Fan</th><td>GSC</td><td>1,500,000,000</td></tr></table></article><article><h2>Shrek</h2><table><tr><th>Grand Champion</th><td>G S</td><td>75,000,000</td></tr><tr><th>High Score #1</th><td>L R</td><td>55,000,000</td></tr><tr><th>High Score #2</th><td>R T</td><td>40,000,000</td></tr><tr><th>High Score #3</th><td>D T</td><td>30,000,000</td></tr><tr><th>High Score #4</th><td>J B</td><td>25,000,000</td></tr></table></article><article><h2>Centaur</h2><p>Saved score contains an unverified leading digit.</p></article><article><h2>4 Aces</h2><table><tr><th>#1</th><td>AAA</td><td>2,600</td></tr><tr><th>#2</th><td>ZZZ</td><td>2,500</td></tr><tr><th>#3</th><td>XXX</td><td>2,300</td></tr><tr><th>#4</th><td>ABC</td><td>2,200</td></tr><tr><th>#5</th><td>BBB</td><td>2,100</td></tr></table></article><article><h2>Fish Tales</h2><p>Awaiting ft_l5 ROM and cabinet save.</p></article><article><h2>Genie</h2><table><tr><th>High Game to Date</th><td></td><td>504,790</td></tr></table></article><article><h2>Guns Limited Edition</h2><table><tr><th>#1 Producer</th><td>MDS</td><td>2,400,000,000</td></tr><tr><th>#2 Promoter</th><td>BTA</td><td>2,100,000,000</td></tr><tr><th>#3 Security</th><td>MDT</td><td>1,950,000,000</td></tr><tr><th>#4 Roadie</th><td>MPE</td><td>1,800,000,000</td></tr><tr><th>#5 Groupie</th><td>GTC</td><td>1,650,000,000</td></tr><tr><th>#6 Fan</th><td>GSC</td><td>1,500,000,000</td></tr></table><p>Shares the Guns N’ Roses ROM leaderboard.</p></article><article><h2>Halloween</h2><p>Awaiting medusa ROM and cabinet save.</p></article><article><h2>The Fog</h2><table><tr><th>High score</th><td>HRZ</td><td>150,000</td></tr></table><p>Table default, verified on the playfield; no saved override found.</p></article></main><footer>Machine leaderboards may include factory scores. Decoded using <a href="https://github.com/tomlogic/pinmame-nvram-maps">PinMAME NVRAM Maps</a>.</footer></html>
+</body></html>
