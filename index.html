@@ -36,9 +36,36 @@ td{text-align:right;color:#80f5d4;font:600 clamp(.8rem,2vw,1rem) ui-monospace,mo
 small{display:block;color:#afbdca;font-size:.8rem;margin-top:3px}
 button{cursor:pointer;background:transparent;border:1px solid #437067;color:#80f5d4;padding:.6rem 1rem;border-radius:6px;margin-top:1rem}
 footer{margin-top:1.6rem;font-size:.85rem}
+[hidden]{display:none!important}
+a{color:#80f5d4;text-underline-offset:4px;text-decoration-color:#437067}
+a:hover{color:white;text-decoration-color:currentColor}
+a:focus-visible,button:focus-visible{outline:2px solid white;outline-offset:4px}
+#back{display:block;margin:1.3rem 0 1rem}
+#detail section+section{margin-top:18px;border-color:#437067}
+#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:0}
+#stats dt,.legend,.caption,#history thead th{font-size:.85rem;color:#afbdca}
+#stats dd{font-weight:650;font-size:clamp(1rem,2.2vw,1.6rem);font-variant-numeric:tabular-nums;color:#80f5d4;margin:4px 0 0;overflow-wrap:anywhere}
+#detail p{margin:.85rem 0 0}
+.legend{display:flex;gap:1.25rem;flex-wrap:wrap}
+.legend span:before{display:inline-block;content:'';width:22px;height:3px;background:#8cbfff;margin-right:7px;vertical-align:middle}
+.legend .rolling:before{background:#ffd17a}
+#chart{width:100%;display:block;touch-action:pan-y;margin:6px 0}
+#chart text{fill:#afbdca;font:12px system-ui}
+#readout{min-height:1.5em;font-size:.9rem;color:#eef3f7;line-height:1.55}
+#history td{white-space:nowrap}
+#history th:not(:first-child){text-align:right}
+#history td:nth-child(2){font-weight:400;color:#eef3f7}
+#history td.split{white-space:normal;text-align:left;padding:0 0 14px;border:0}
+details{font:normal .88rem system-ui;color:#afbdca}
+summary{cursor:pointer;color:#80f5d4}
+details ol{display:flex;gap:.65rem;flex-wrap:wrap;list-style:none;padding:0;margin:10px 0 0}
+details li{background:#101722;padding:6px 10px;border-radius:5px;color:#eef3f7}
+#detail h2{margin-bottom:.5em}
+body.inner h1{font-size:clamp(2rem,5vw,3.6rem);overflow-wrap:anywhere}
+@media(max-width:720px){#stats{grid-template-columns:1fr 1fr}#history td,#history th{font-size:.8rem}#history td{padding-left:6px}#history time{display:block}#history thead th{font-size:.75rem}}
 </style></head>
 <body>
-<header><b>VIRTUAL PINBALL / VPX-450</b><h1>My scores</h1>
+<header><b>VIRTUAL PINBALL / VPX-450</b><a id="back" href="#" hidden>← All scores</a><h1>My scores</h1>
 <p id="status" role="status">Checking for scores…</p>
 <label class="sort">Sort by
 <select id="sort" autocomplete="off">
@@ -57,6 +84,16 @@ footer{margin-top:1.6rem;font-size:.85rem}
 <table aria-label="Completed games"><tbody id="games"></tbody></table>
 <button id="older" hidden>Show more games</button></section>
 </main>
+<div id="detail" hidden>
+<section><dl id="stats"></dl><p class="caption" id="consistency"></p></section>
+<section><h2>Score progression</h2>
+<div class="legend"><span>Score</span><span class="rolling" id="rolling">5-game average</span></div>
+<svg id="chart" role="img" aria-label="Scores from first to latest game. Values listed below."></svg>
+<div id="readout"></div></section>
+<section><h2>Recent games</h2>
+<p class="caption">Newest first · London time · Duration and ball scores appear when recorded.</p>
+<table id="history"><thead><tr><th scope="col">Finished</th><th scope="col">Duration</th><th scope="col">Score</th></tr></thead><tbody></tbody></table>
+<button id="more" hidden>Show more games</button></section></div>
 <footer>Player 1 in multiplayer games · Refreshes every 15 seconds</footer>
 <script>
 (()=>{
@@ -68,10 +105,13 @@ async function get(name){
  if(!r.ok)throw Error(r.status);
  return r.json()
 }
+let loaded=false, previousFeed='', limit=10;
 async function refresh(){
  if(busy)return;busy=true;
  try{
  const feed=await get('games.json?refresh='+Math.floor(Date.now()/15000));
+ const signature=JSON.stringify(feed);
+ if(loaded && signature===previousFeed && !el('status').textContent.startsWith('Could not'))return;
  const rows=feed.games.slice().reverse();
  for(const file of feed.archives.slice().reverse()){
    if(!/^history-[0-9a-f]{24}\.json$/.test(file))throw Error();
@@ -80,23 +120,110 @@ async function refresh(){
  }
  if(rows.length<games.length)throw Error();
  const best=new Map();
- const next=rows.map(({table,scores},index)=>{
+ const next=rows.map(({id,table,scores,finished,duration,balls},index)=>{
    const score=scores[0];
    if(!Number.isSafeInteger(score)||score<0||!table)throw Error();
-   const game={table,score,index};
+   const game={id,table,score,index,finished,duration,balls};
    const previous=best.get(table);
    const record=previous && previous.score>=score ? previous : game;
    best.set(table,{...record,n:(previous?.n||0)+1,total:(previous?.total??0n)+BigInt(score)});
    return game
  });
  games=next;bests=[...best.values()];
- render();
- el('status').textContent=games.length
-   ?games.length.toLocaleString('en-GB')+(games.length===1?' game':' games')+' · '+best.size+(best.size===1?' table':' tables')
-   :'';
+ loaded=true;render();previousFeed=signature;
  }catch{el('status').textContent='Could not refresh scores. Retrying automatically.'}finally{busy=false}
 }
+const fmt=n=>n.toLocaleString('en-GB');
+const mean=values=>Number((values.reduce((s,x)=>s+BigInt(x),0n)+BigInt(Math.floor(values.length/2)))/BigInt(values.length));
+const dateFormat=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short',year:'numeric'});
+const timeFormat=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const duration=n=>Number.isInteger(n)&&n>=0? (n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n/60)%60).padStart(2,'0')+':'+String(n%60).padStart(2,'0'):'—';
+function node(tag,txt){const x=document.createElement(tag);x.textContent=txt;return x}
+function graph(list){
+ const svg=el('chart'),w=Math.max(180,svg.clientWidth),h=222;
+ const values=list.map(x=>x.score),n=values.length;
+ const avg=values.map((v,i)=>i<4?null:mean(values.slice(i-4,i+1)));
+ const max=values.reduce((a,b)=>Math.max(a,b),1);
+ const compact=new Intl.NumberFormat('en-GB',{notation:'compact',maximumFractionDigits:1});
+ const l=max>1e12?84:59,r=w-12,base=h-30;
+ const x=i=>n===1?(r+l)/2:l+i*(r-l)/(n-1),y=v=>base-(base-15)*v/max;
+ svg.setAttribute('viewBox','0 0 '+w+' '+h);svg.setAttribute('height',h);
+ svg.replaceChildren();
+ function draw(tag,attrs,txt){
+   const a=document.createElementNS(svg.namespaceURI,tag);
+   for(const [k,v] of Object.entries(attrs))a.setAttribute(k,v);
+   if(txt!==undefined)a.textContent=txt;svg.append(a);return a
+ }
+ for(let i=0;i<=Math.min(max,4);i++){
+   const v=Math.round(max*i/Math.min(max,4));
+   draw('line',{x1:l,x2:r,y1:y(v),y2:y(v),stroke:'#354150'});
+   draw('text',{x:l-8,y:y(v)+4,'text-anchor':'end'},compact.format(v))
+ }
+ if(n>1)draw('text',{x:l,y:h-6},'Game 1');
+ draw('text',{x:x(n-1),y:h-6,'text-anchor':n>1?'end':'middle'},'Game '+fmt(n));
+ function series(arr,start,color,width){
+   const points=arr.slice(start).map((v,i)=>x(i+start)+','+y(v)).join(' ');
+   draw('polyline',{points,stroke:color,'stroke-width':width,fill:'none','stroke-linejoin':'round'});
+   if(n<=75)for(let i=start;i<n;i++)draw('circle',{cx:x(i),cy:y(arr[i]),r:3.5,fill:color,stroke:'#192433'})
+ }
+ series(values,0,'#8cbfff',2);
+ el('rolling').textContent=n<5?'5-game average from game 5':'5-game average';
+ if(n>=5)series(avg,4,'#ffd17a',3);
+ const focus=draw('circle',{r:6,stroke:'white','stroke-width':1.5,fill:'none'});
+ function show(i){
+   focus.setAttribute('cx',x(i));focus.setAttribute('cy',y(values[i]));
+   el('readout').textContent='Game '+fmt(i+1)+'  ·  '+fmt(values[i])+' points'+(avg[i]!==null?'  ·  5-game average '+fmt(avg[i]):'')
+ }
+ show(n-1);
+ svg.onpointerdown=svg.onpointermove=e=>show(Math.max(0,Math.min(n-1,Math.round((e.clientX-svg.getBoundingClientRect().left-l)*(n-1)/(r-l)))));
+ svg.onpointerleave=e=>{if(e.pointerType==='mouse')show(n-1)}
+}
+function detail(list){
+ const scores=list.map(g=>g.score).sort((a,b)=>a-b), n=scores.length,mid=Math.floor(n/2),average=mean(scores);
+ const median=mean(scores.slice(Math.floor((n-1)/2),mid+1));
+ const total=scores.reduce((a,b)=>a+BigInt(b),0n);
+ const near=scores.filter(s=>{const v=BigInt(s)*BigInt(n)*5n;return v>=4n*total&&v<=6n*total}).length;
+ el('stats').replaceChildren();
+ for(const [title,value] of [['Personal best',fmt(scores[n-1])],['Average',fmt(average)],['Median',fmt(median)],['Consistency',n<2?'—':Math.round(near*100/n)+'%']]){
+   const box=node('div','');box.append(node('dt',title),node('dd',value));el('stats').append(box)
+ }
+ el('consistency').textContent=n<2?'Consistency appears after two games.':'Consistency: '+fmt(near)+' of '+fmt(n)+' scores within 20% of your average.';
+ graph(list.slice().reverse());
+ const tbody=el('history').tBodies[0],open=new Set([...tbody.querySelectorAll('details[open]')].map(d=>d.dataset.game));
+ tbody.replaceChildren();
+ for(const g of list.slice(0,limit)){
+   const row=tbody.insertRow(),th=node('th','Game '+fmt(n-list.indexOf(g)));th.scope='row';row.append(th);
+   if(g.finished){
+     const d=new Date(g.finished*1000);
+     th.textContent=dateFormat.format(d)+' ';const t=node('time',timeFormat.format(d));t.dateTime=d.toISOString();th.append(t)
+   }
+   row.insertCell().textContent=duration(g.duration);
+   row.insertCell().textContent=fmt(g.score);
+   if(Array.isArray(g.balls)&&g.balls.length&&g.balls.every(v=>Number.isSafeInteger(v)&&v>=0)&&g.balls.reduce((a,b)=>a+b,0)===g.score){
+     const cell=tbody.insertRow().insertCell();cell.colSpan=3;cell.className='split';
+     const box=node('details',''),ol=node('ol','');box.dataset.game=g.id;box.open=open.has(g.id);
+     box.append(node('summary','Points per ball ('+g.balls.length+')'),ol);
+     g.balls.forEach((v,i)=>ol.append(node('li','Ball '+(i+1)+': '+fmt(v))));cell.append(box)
+   }
+ }
+ el('more').hidden=n<=limit
+}
+let active=[];
+new ResizeObserver(()=>{if(active.length&&!el('detail').hidden)graph(active.slice().reverse())}).observe(el('chart'));
 function render(){
+ if(!loaded)return;
+ let table='';try{table=decodeURIComponent(location.hash.slice(1))}catch{}
+ active=games.filter(g=>g.table===table);
+ const inner=active.length>0;
+ document.body.classList.toggle('inner',inner);
+ el('detail').hidden=el('back').hidden=!inner;
+ document.querySelector('h1').textContent=inner?table:'My scores';
+ document.title=(inner?table:'My scores')+' | VPX';
+ document.querySelector('main').hidden=document.querySelector('.sort').hidden=inner;
+ el('empty').hidden=!!games.length;
+ const n=inner?active.length:games.length;
+ el('status').textContent=n?fmt(n)+(n===1?' game':' games')+(inner?'':' · '+fmt(bests.length)+(bests.length===1?' table':' tables')):'';
+ if(inner){detail(active);return}
  const recent=document.createDocumentFragment(), records=document.createDocumentFragment();
  // The feed and archives were read newest first. Keep that order for ties.
  const compare=sort.value==='oldest' ? (a,b)=>b.index-a.index
@@ -104,7 +231,7 @@ function render(){
    :(a,b)=>b.score-a.score || a.index-b.index;
  function add(body,title,score,n,total){
    const tr=document.createElement('tr'), th=document.createElement('th');
-   th.scope='row';th.textContent=title;
+   th.scope='row';const link=node('a',title);link.href='#'+encodeURIComponent(title);th.append(link);
    if(n){
      const label=document.createElement('small');
      label.textContent=n.toLocaleString('en-GB')+(n===1?' game':' games');
@@ -130,6 +257,8 @@ function render(){
  el('empty').hidden=!!games.length;
  button.hidden=count>=games.length;
 }
+el('more').onclick=()=>{limit+=20;render()};
+window.addEventListener('hashchange',()=>{limit=10;render();window.scrollTo(0,0)});
 sort.onchange=render;
 button.onclick=()=>{count+=20;render()};refresh();
 setInterval(()=>{if(!document.hidden)refresh()},15000);
