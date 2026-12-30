@@ -19,6 +19,20 @@ select{font:inherit;color:#80f5d4;background:#192433;border:1px solid #437067;pa
 table{border-collapse:collapse;width:100%}
 th,td{font-size:.95rem;text-align:left;font-weight:400;padding:13px 0;border-top:1px solid #354150;overflow-wrap:anywhere}
 td{text-align:right;color:#80f5d4;font:600 clamp(.8rem,2vw,1rem) ui-monospace,monospace;padding-left:10px}
+#bests{container-type:inline-size}
+#bests thead th{border:0;color:#afbdca;font-size:.8rem;padding:0 0 9px}
+#bests thead th:not(:first-child){text-align:right}
+#best td{white-space:nowrap}
+#best td:last-child{color:#eef3f7;padding-left:16px}
+@container (max-width:330px){
+ #bests thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #best tr{display:grid;grid-template-columns:1fr 1fr}
+ #best th{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;padding-bottom:8px}
+ #best small{white-space:nowrap}
+ #best td{border:0;padding:0 0 13px;text-align:left}
+ #best td:last-child{text-align:right;padding-left:0}
+ #best td::before{content:attr(data-label);display:block;color:#afbdca;font:400 .8rem system-ui;margin-bottom:3px}
+}
 small{display:block;color:#afbdca;font-size:.8rem;margin-top:3px}
 button{cursor:pointer;background:transparent;border:1px solid #437067;color:#80f5d4;padding:.6rem 1rem;border-radius:6px;margin-top:1rem}
 footer{margin-top:1.6rem;font-size:.85rem}
@@ -36,7 +50,9 @@ footer{margin-top:1.6rem;font-size:.85rem}
 <p>Finish a game on a supported table in VPX-450 to see your score here.</p></div>
 <main>
 <section id="bests" hidden><h2>Personal bests</h2>
-<table aria-label="Best score by table"><tbody id="best"></tbody></table></section>
+<table aria-label="Best and average score by table">
+<thead><tr><th scope="col">Table</th><th scope="col">Best</th><th scope="col">Average</th></tr></thead>
+<tbody id="best"></tbody></table></section>
 <section id="recent" hidden><h2>Game history</h2>
 <table aria-label="Completed games"><tbody id="games"></tbody></table>
 <button id="older" hidden>Show more games</button></section>
@@ -70,7 +86,7 @@ async function refresh(){
    const game={table,score,index};
    const previous=best.get(table);
    const record=previous && previous.score>=score ? previous : game;
-   best.set(table,{...record,n:(previous?.n||0)+1});
+   best.set(table,{...record,n:(previous?.n||0)+1,total:(previous?.total??0n)+BigInt(score)});
    return game
  });
  games=next;bests=[...best.values()];
@@ -86,7 +102,7 @@ function render(){
  const compare=sort.value==='oldest' ? (a,b)=>b.index-a.index
    :sort.value==='newest' ? (a,b)=>a.index-b.index
    :(a,b)=>b.score-a.score || a.index-b.index;
- function add(body,title,score,n){
+ function add(body,title,score,n,total){
    const tr=document.createElement('tr'), th=document.createElement('th');
    th.scope='row';th.textContent=title;
    if(n){
@@ -94,11 +110,20 @@ function render(){
      label.textContent=n.toLocaleString('en-GB')+(n===1?' game':' games');
      th.append(label)
    }
-   tr.append(th);tr.insertCell().textContent=score.toLocaleString('en-GB');
+   tr.append(th);
+   const points=tr.insertCell();
+   points.textContent=score.toLocaleString('en-GB');
+   if(n){
+     points.dataset.label='Best';
+     const average=tr.insertCell();
+     average.dataset.label='Average';
+     // Round to whole points without losing precision on large lifetime totals.
+     average.textContent=((total+BigInt(Math.floor(n/2)))/BigInt(n)).toLocaleString('en-GB');
+   }
    body.append(tr)
  }
  for(const {table,score} of games.slice().sort(compare).slice(0,count))add(recent,table,score);
- for(const {table,score,n} of bests.slice().sort(compare))add(records,table,score,n);
+ for(const {table,score,n,total} of bests.slice().sort(compare))add(records,table,score,n,total);
  el('best').replaceChildren(records);
  el('games').replaceChildren(recent);
  el('bests').hidden=el('recent').hidden=!games.length;
